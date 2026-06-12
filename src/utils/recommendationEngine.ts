@@ -1,6 +1,5 @@
 import type { MALAnimeListItem, JikanRecommendationItem, ParsedRecommendation, UserStats } from './types';
 
-// Calculate user watch statistics, genre preferences, and studio preferences
 export function calculateUserStats(animeList: MALAnimeListItem[]): UserStats {
   const genreCounts: { [genre: string]: number } = {};
   const genreScores: { [genre: string]: { totalScore: number; count: number } } = {};
@@ -15,43 +14,33 @@ export function calculateUserStats(animeList: MALAnimeListItem[]): UserStats {
   let totalWatching = 0;
 
   animeList.forEach((item) => {
-    // Basic status count
     if (item.status === 'completed') totalCompleted++;
     if (item.status === 'watching') totalWatching++;
 
-    // Score distribution
     if (item.score > 0) {
       totalScore += item.score;
       ratedCount++;
-      const roundedScore = Math.round(item.score);
-      if (scoreDistribution[roundedScore] !== undefined) {
-        scoreDistribution[roundedScore]++;
+      const rounded = Math.round(item.score);
+      if (scoreDistribution[rounded] !== undefined) {
+        scoreDistribution[rounded]++;
       }
     }
 
-    // Genre count & scores
-    if (item.anime.genres) {
-      item.anime.genres.forEach((genre) => {
-        const name = genre.name;
-        genreCounts[name] = (genreCounts[name] || 0) + 1;
+    item.anime.genres?.forEach((genre) => {
+      const name = genre.name;
+      genreCounts[name] = (genreCounts[name] || 0) + 1;
 
-        if (item.score > 0) {
-          if (!genreScores[name]) {
-            genreScores[name] = { totalScore: 0, count: 0 };
-          }
-          genreScores[name].totalScore += item.score;
-          genreScores[name].count += 1;
-        }
-      });
-    }
+      if (item.score > 0) {
+        if (!genreScores[name]) genreScores[name] = { totalScore: 0, count: 0 };
+        genreScores[name].totalScore += item.score;
+        genreScores[name].count += 1;
+      }
+    });
 
-    // Studio count
-    if (item.anime.studios) {
-      item.anime.studios.forEach((studio) => {
-        const name = studio.name;
-        studioCounts[name] = (studioCounts[name] || 0) + 1;
-      });
-    }
+    item.anime.studios?.forEach((studio) => {
+      const name = studio.name;
+      studioCounts[name] = (studioCounts[name] || 0) + 1;
+    });
   });
 
   const averageScore = ratedCount > 0 ? Number((totalScore / ratedCount).toFixed(2)) : 0;
@@ -79,32 +68,23 @@ interface TempCandidate {
   }[];
 }
 
-// Aggregates raw Jikan recommendations and ranks the candidates
+// takes raw jikan recs and outputs a ranked list of suggestions the user hasn't seen
 export function generateRecommendationCandidates(
   animeList: MALAnimeListItem[],
   recommendationsBySource: { [sourceId: number]: JikanRecommendationItem[] }
 ): ParsedRecommendation[] {
-  // 1. Map of watched MAL IDs to filter them out
   const watchedIds = new Set<number>(animeList.map(item => item.anime.mal_id));
-
-  // 2. Dictionary of candidates
   const candidates: { [mal_id: number]: TempCandidate } = {};
 
-  // For each source anime's recommendations
   Object.keys(recommendationsBySource).forEach((srcIdStr) => {
     const sourceId = Number(srcIdStr);
     const sourceItem = animeList.find(item => item.anime.mal_id === sourceId);
     if (!sourceItem) return;
 
-    const sourceTitle = sourceItem.anime.title;
-    const userScore = sourceItem.score || 7; // Default to 7 if unrated
+    const userScore = sourceItem.score || 7; // default to 7 if they didn't rate it
 
-    const recs = recommendationsBySource[sourceId] || [];
-
-    recs.forEach((rec) => {
+    (recommendationsBySource[sourceId] || []).forEach((rec) => {
       const recId = rec.entry.mal_id;
-
-      // Filter out if already watched
       if (watchedIds.has(recId)) return;
 
       if (!candidates[recId]) {
@@ -120,42 +100,26 @@ export function generateRecommendationCandidates(
       candidates[recId].votes += rec.votes;
       candidates[recId].sourceShows.push({
         mal_id: sourceId,
-        title: sourceTitle,
-        userScore: userScore
+        title: sourceItem.anime.title,
+        userScore
       });
     });
   });
 
-  // Convert candidates object to array and score them
   const rankedList: ParsedRecommendation[] = Object.values(candidates).map((c) => {
-    // Scoring Algorithm:
-    // Base Score: Sum of (sourceUserScore * 10) for each recommending source
-    // Frequency Bonus: Extra weight if multiple favorite anime recommend this title
-    // Community Votes Factor: Logarithmic scaling of MAL user agreement votes
-    
-    let baseScore = 0;
-    c.sourceShows.forEach((src) => {
-      // Scale rating: a 10 rating gets 100 points, 9 gets 90 points, etc.
-      baseScore += src.userScore * 10;
-    });
+    // scoring is a bit janky but works ok:
+    // base = avg user rating of source shows
+    // frequency bonus if multiple shows point here
+    // community votes adds a small log-scaled bump
+    // TODO: maybe weight by how similar the genres are someday
 
-    // Average user rating of source shows
     const avgSourceScore = c.sourceShows.reduce((sum, s) => sum + s.userScore, 0) / c.sourceShows.length;
-
-    // Co-occurrence multiplier (frequency)
     const frequencyMultiplier = 1 + (c.sourceShows.length - 1) * 0.25;
-
-    // Community votes weight (ln(1 + votes) to avoid high vote outliers dominating entirely)
     const votesWeight = Math.log(1 + c.votes) * 1.5;
 
-    // Combine factors
     let finalScore = (avgSourceScore * 5 + votesWeight * 3) * frequencyMultiplier;
-
-    // Apply cap and normalize to a percentage-like match score (0-100)
-    // Map to a reasonable range where top suggestions are between 75% and 99%
     let matchScore = Math.round(Math.min(99, Math.max(50, 60 + finalScore)));
 
-    // Generate user-friendly matching reasons
     const reasons: string[] = [];
     if (c.sourceShows.length > 1) {
       reasons.push(
@@ -175,12 +139,11 @@ export function generateRecommendationCandidates(
       mal_id: c.mal_id,
       title: c.title,
       image_url: c.image_url,
-      matchScore: matchScore,
-      reasons: reasons,
+      matchScore,
+      reasons,
       sourceShows: c.sourceShows
     };
   });
 
-  // Sort descending by match score, then by votes
   return rankedList.sort((a, b) => b.matchScore - a.matchScore || b.sourceShows.length - a.sourceShows.length);
 }
