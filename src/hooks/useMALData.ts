@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react';
 import type { MALUserProfile, MALAnimeListItem, JikanRecommendationItem, ParsedRecommendation, JikanAnime } from '../utils/types';
 import { generateRecommendationCandidates } from '../utils/recommendationEngine';
 
-const CACHE_EXPIRY = 24 * 60 * 60 * 1000; // 24 hours in milliseconds
+const CACHE_EXPIRY = 24 * 60 * 60 * 1000;
 
 interface ProgressState {
   current: number;
@@ -10,7 +10,6 @@ interface ProgressState {
   statusText: string;
 }
 
-// Utility function to wait for a given duration
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function useMALData() {
@@ -29,14 +28,14 @@ export function useMALData() {
     setLoading(false);
   }, []);
 
+  // jikan rate limits are annoying, wrapping fetch with basic retry logic
   const fetchWithRetry = async (url: string, retries = 2, delayMs = 2000): Promise<any> => {
     for (let i = 0; i <= retries; i++) {
       try {
         const response = await fetch(url);
-        
+
         if (response.status === 429) {
-          // Rate limited, wait and retry
-          console.warn(`Jikan API rate limited (429) on ${url}. Retrying in ${delayMs}ms...`);
+          console.warn(`rate limited on ${url}, waiting ${delayMs}ms...`);
           await sleep(delayMs);
           continue;
         }
@@ -65,7 +64,6 @@ export function useMALData() {
     const cacheTimestampKey = `mal_nexus_ts_${username.toLowerCase()}_${limit}`;
 
     try {
-      // 1. Check Caching
       const cachedTS = localStorage.getItem(cacheTimestampKey);
       const isCacheValid = cachedTS && Date.now() - Number(cachedTS) < CACHE_EXPIRY;
 
@@ -84,55 +82,53 @@ export function useMALData() {
         }
       }
 
-      // 2. Fetch User Profile
-      setProgress({ current: 1, total: 100, statusText: `Fetching user profile for ${username}...` });
+      setProgress({ current: 1, total: 100, statusText: `Fetching profile for ${username}...` });
       let profile: MALUserProfile;
       try {
         profile = await fetchWithRetry(`https://api.jikan.moe/v4/users/${username}/full`);
       } catch (e: any) {
         if (e.message?.includes('404') || e.toString()?.includes('404')) {
-          throw new Error(`MyAnimeList user "${username}" was not found. Please verify the username.`);
+          throw new Error(`User "${username}" not found on MyAnimeList.`);
         }
-        throw new Error(`Failed to contact MyAnimeList: ${e.message || e}`);
+        throw new Error(`Couldn't reach MyAnimeList: ${e.message || e}`);
       }
-      await sleep(450); // Jikan limit helper
+      await sleep(450);
 
-      // 3. Fetch User Completed & Watching Anime List
       setProgress({ current: 3, total: 100, statusText: 'Fetching watch list...' });
       let allAnimeItems: MALAnimeListItem[] = [];
       let offset = 0;
       let hasMore = true;
 
       while (hasMore) {
-        setProgress({ 
-          current: 5, 
-          total: 100, 
-          statusText: `Retrieving watch list (offset ${offset})...` 
+        setProgress({
+          current: 5,
+          total: 100,
+          statusText: `Loading watch history (page ${Math.floor(offset / 300) + 1})...`
         });
 
         const url = `/api-mal/animelist/${username}/load.json?offset=${offset}`;
         const response = await fetch(url);
-        
+
         if (response.status === 404) {
           hasMore = false;
           break;
         }
 
         if (!response.ok) {
-          throw new Error('Failed to retrieve anime list from MyAnimeList. Please ensure your profile list is public.');
+          throw new Error('Failed to load anime list — is your MAL profile public?');
         }
 
         const items: any[] = await response.json();
-        
+
         if (!items || items.length === 0) {
           hasMore = false;
           break;
         }
 
         const parsedItems: MALAnimeListItem[] = items.map((item: any) => {
+          // MAL status codes: 1=watching, 2=completed, 3=onhold, 4=dropped, 6=ptw
           let statusStr = 'completed';
           if (item.status === 1) statusStr = 'watching';
-          else if (item.status === 2) statusStr = 'completed';
           else if (item.status === 3) statusStr = 'onhold';
           else if (item.status === 4) statusStr = 'dropped';
           else if (item.status === 6) statusStr = 'plan_to_watch';
@@ -163,7 +159,6 @@ export function useMALData() {
           };
         });
 
-        // Filter for completed and watching only to keep recommendations relevant
         const filtered = parsedItems.filter(item => item.status === 'completed' || item.status === 'watching');
         allAnimeItems = [...allAnimeItems, ...filtered];
 
@@ -171,23 +166,20 @@ export function useMALData() {
           hasMore = false;
         } else {
           offset += 300;
-          await sleep(500); // Throttling helper
+          await sleep(500);
         }
       }
 
       if (allAnimeItems.length === 0) {
-        throw new Error(`User "${username}" does not have any completed or watching anime on MyAnimeList.`);
+        throw new Error(`No completed or watching anime found for "${username}".`);
       }
 
-      // Sort watch list by score descending. Filter for items with a score or default.
-      // We will select the top N anime to fetch recommendations for.
       const rankedWatched = [...allAnimeItems].sort((a, b) => (b.score || 0) - (a.score || 0));
       const sourceAnimeCount = Math.min(limit, rankedWatched.length);
       const topAnimeToQuery = rankedWatched.slice(0, sourceAnimeCount);
 
-      // 4. Fetch recommendations for top anime
       const recommendationsBySource: { [sourceId: number]: JikanRecommendationItem[] } = {};
-      const totalSteps = sourceAnimeCount + 12; // top anime queries + 12 detail queries for top items
+      const totalSteps = sourceAnimeCount + 12;
 
       for (let i = 0; i < sourceAnimeCount; i++) {
         const item = topAnimeToQuery[i];
@@ -197,41 +189,39 @@ export function useMALData() {
         setProgress({
           current: Math.round(10 + (i / totalSteps) * 70),
           total: 100,
-          statusText: `Analyzing matches for: "${animeTitle.substring(0, 25)}${animeTitle.length > 25 ? '...' : ''}" (${i + 1}/${sourceAnimeCount})`
+          statusText: `Analyzing: "${animeTitle.substring(0, 25)}${animeTitle.length > 25 ? '...' : ''}" (${i + 1}/${sourceAnimeCount})`
         });
 
         try {
           const recData = await fetchWithRetry(`https://api.jikan.moe/v4/anime/${animeId}/recommendations`);
           recommendationsBySource[animeId] = recData || [];
         } catch (err) {
-          console.error(`Skipping recommendations for ${animeTitle} due to error:`, err);
+          console.error(`skipping recs for ${animeTitle}:`, err);
           recommendationsBySource[animeId] = [];
         }
 
-        // Delay to prevent Jikan rate limits (450ms)
         await sleep(450);
       }
 
-      // Generate recommendation candidates using our ranking engine
-      setProgress({ current: 85, total: 100, statusText: 'Synthesizing recommendations...' });
+      setProgress({ current: 85, total: 100, statusText: 'Crunching the numbers...' });
       const candidates = generateRecommendationCandidates(allAnimeItems, recommendationsBySource);
 
       if (candidates.length === 0) {
-        throw new Error('Could not generate recommendations. Make sure your watched list has rated titles.');
+        throw new Error('No recommendations generated — try rating more anime on your list.');
       }
 
-      // 5. Fetch full details (genres, synopsis, studio, trailers) for the top 12 recommendations only
+      // only fetch full details for the top 12, the rest don't need it
       const topRecLimit = 12;
       const finalRecommendations: ParsedRecommendation[] = [];
       const topCandidates = candidates.slice(0, topRecLimit);
 
       for (let i = 0; i < topCandidates.length; i++) {
         const rec = topCandidates[i];
-        
+
         setProgress({
           current: Math.round(85 + (i / topRecLimit) * 12),
           total: 100,
-          statusText: `Fetching details for recommendation: "${rec.title.substring(0, 22)}${rec.title.length > 22 ? '...' : ''}" (${i + 1}/${topCandidates.length})`
+          statusText: `Getting details for "${rec.title.substring(0, 22)}${rec.title.length > 22 ? '...' : ''}" (${i + 1}/${topCandidates.length})`
         });
 
         try {
@@ -249,30 +239,27 @@ export function useMALData() {
             });
           }
         } catch (err) {
-          console.error(`Error loading details for recommended show ${rec.title}:`, err);
-          // If we fail to fetch details, we push it with whatever info we have
+          console.error(`couldn't load details for ${rec.title}:`, err);
           finalRecommendations.push(rec);
         }
 
         await sleep(450);
       }
 
-      // Save to states
       setUserProfile(profile);
       setAnimeList(allAnimeItems);
       setRecommendations(finalRecommendations);
 
-      // Save to localStorage cache
       localStorage.setItem(cacheKeyProfile, JSON.stringify(profile));
       localStorage.setItem(cacheKeyList, JSON.stringify(allAnimeItems));
       localStorage.setItem(cacheKeyRecs, JSON.stringify(finalRecommendations));
       localStorage.setItem(cacheTimestampKey, Date.now().toString());
 
-      setProgress({ current: 100, total: 100, statusText: 'Complete!' });
+      setProgress({ current: 100, total: 100, statusText: 'Done!' });
       setLoading(false);
     } catch (err: any) {
       console.error(err);
-      setError(err.message || 'An unexpected error occurred while fetching data.');
+      setError(err.message || 'Something went wrong fetching your data.');
       setLoading(false);
     }
   }, []);
