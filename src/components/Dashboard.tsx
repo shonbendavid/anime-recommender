@@ -9,7 +9,7 @@ interface DashboardProps {
 export default function Dashboard({ profile, animeList }: DashboardProps) {
   const stats = calculateUserStats(animeList);
 
-  // Get Top 5 genres
+  // top 5 genres by watch count
   const topGenres = Object.entries(stats.genreCounts)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
@@ -19,16 +19,12 @@ export default function Dashboard({ profile, animeList }: DashboardProps) {
       return { genre, count, avgScore };
     });
 
-  // Get Top 3 studios
   const topStudios = Object.entries(stats.studioCounts)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
     .map(([studio, count]) => ({ studio, count }));
 
-  // Find max count in score distribution for SVG scaling
   const maxScoreCount = Math.max(...Object.values(stats.scoreDistribution), 1);
-
-  // SVG Score Distribution Setup
   const scoreKeys = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
   return (
@@ -71,7 +67,6 @@ export default function Dashboard({ profile, animeList }: DashboardProps) {
       </div>
 
       <div className="charts-container">
-        {/* Genre Preference Panel */}
         <div className="chart-panel">
           <h3>Top Genres & Ratings</h3>
           <div className="genre-bars-list">
@@ -96,7 +91,6 @@ export default function Dashboard({ profile, animeList }: DashboardProps) {
           </div>
         </div>
 
-        {/* Score Distribution Chart */}
         <div className="chart-panel">
           <h3>Rating Distribution</h3>
           <div className="score-chart-wrapper">
@@ -108,23 +102,16 @@ export default function Dashboard({ profile, animeList }: DashboardProps) {
                 </linearGradient>
               </defs>
               
-              {/* Draw grids */}
-              <line x1="30" y1="20" x2="380" y2="20" stroke="#1f2937" strokeWidth="1" strokeDasharray="3" />
-              <line x1="30" y1="85" x2="380" y2="85" stroke="#1f2937" strokeWidth="1" strokeDasharray="3" />
-              <line x1="30" y1="150" x2="380" y2="150" stroke="#1f2937" strokeWidth="1" strokeDasharray="3" />
-              
               {scoreKeys.map((score, index) => {
                 const count = stats.scoreDistribution[score] || 0;
                 const barHeight = count > 0 ? (count / maxScoreCount) * 140 : 0;
                 const x = 35 + index * 34;
                 const y = 160 - barHeight;
-                
+
                 return (
                   <g key={score} className="chart-bar-group">
                     <title>{`${count} shows rated ${score}/10`}</title>
-                    {/* Hover hotspot */}
                     <rect x={x - 2} y="10" width="30" height="150" fill="transparent" />
-                    {/* Visual bar */}
                     <rect
                       x={x}
                       y={y}
@@ -134,7 +121,6 @@ export default function Dashboard({ profile, animeList }: DashboardProps) {
                       fill="url(#barGrad)"
                       className="svg-bar"
                     />
-                    {/* Text count on top of bar */}
                     {count > 0 && (
                       <text
                         x={x + 13}
@@ -147,7 +133,6 @@ export default function Dashboard({ profile, animeList }: DashboardProps) {
                         {count}
                       </text>
                     )}
-                    {/* X axis labels */}
                     <text
                       x={x + 13}
                       y="180"
