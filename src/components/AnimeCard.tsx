@@ -16,7 +16,6 @@ export default function AnimeCard({ recommendation, onSelect }: AnimeCardProps) 
     mal_score
   } = recommendation;
 
-  // Set color for match scores: high match is glowing cyan/violet
   const getMatchClass = (score: number) => {
     if (score >= 90) return 'match-high';
     if (score >= 75) return 'match-medium';
