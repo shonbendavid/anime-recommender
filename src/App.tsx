@@ -22,58 +22,41 @@ export default function App() {
 
   const [selectedAnime, setSelectedAnime] = useState<ParsedRecommendation | null>(null);
   
-  // Filtering & Sorting states
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedGenre, setSelectedGenre] = useState('');
   const [selectedType, setSelectedType] = useState('');
   const [sortBy, setSortBy] = useState<'match' | 'mal_score'>('match');
 
-  // Extract all unique genres present in the recommendations to populate the genre selector
   const availableGenres = useMemo(() => {
     const genresSet = new Set<string>();
     recommendations.forEach((rec) => {
-      if (rec.genres) {
-        rec.genres.forEach((genre) => genresSet.add(genre));
-      }
+      rec.genres?.forEach((genre) => genresSet.add(genre));
     });
     return Array.from(genresSet).sort();
   }, [recommendations]);
 
-  // Extract unique show formats present in the recommendations to populate format selector
   const availableTypes = useMemo(() => {
     const typesSet = new Set<string>();
     recommendations.forEach((rec) => {
-      if (rec.type) {
-        typesSet.add(rec.type);
-      }
+      if (rec.type) typesSet.add(rec.type);
     });
     return Array.from(typesSet).sort();
   }, [recommendations]);
 
-  // Filter and sort the recommendations list
   const filteredRecommendations = useMemo(() => {
     let result = [...recommendations];
 
-    // Search query filter
     if (searchTerm.trim()) {
       const query = searchTerm.toLowerCase().trim();
       result = result.filter((rec) => rec.title.toLowerCase().includes(query));
     }
 
-    // Genre filter
-    if (selectedGenre) {
-      result = result.filter((rec) => rec.genres?.includes(selectedGenre));
-    }
+    if (selectedGenre) result = result.filter((rec) => rec.genres?.includes(selectedGenre));
+    if (selectedType) result = result.filter((rec) => rec.type === selectedType);
 
-    // Format filter
-    if (selectedType) {
-      result = result.filter((rec) => rec.type === selectedType);
-    }
-
-    // Sort order
     if (sortBy === 'match') {
       result.sort((a, b) => b.matchScore - a.matchScore);
-    } else if (sortBy === 'mal_score') {
+    } else {
       result.sort((a, b) => (b.mal_score || 0) - (a.mal_score || 0));
     }
 
@@ -91,14 +74,12 @@ export default function App() {
 
   return (
     <div className="app-container">
-      {/* Decorative ambient gradients */}
       <div className="ambient-glow-1"></div>
       <div className="ambient-glow-2"></div>
 
-      {/* Loading Overlay */}
+      {/* loading */}
       {loading && <Loader progress={progress} />}
 
-      {/* Error Toast / Banner */}
       {error && (
         <div className="error-banner">
           <div className="error-content">
@@ -111,16 +92,13 @@ export default function App() {
         </div>
       )}
 
-      {/* User Login state */}
       {!userProfile && !loading && (
         <UsernameInput onSubmit={fetchMALData} loading={loading} />
       )}
 
-      {/* App main dashboard & recommendations */}
       {userProfile && !loading && (
         <>
           <Header profile={userProfile} onReset={handleReset} />
-          
           <Dashboard profile={userProfile} animeList={animeList} />
 
           <section className="recommendations-section">
@@ -128,7 +106,7 @@ export default function App() {
               <h2>Tailored Recommendations</h2>
             </div>
 
-            {/* Interactive Filters Bar */}
+            {/* filters */}
             <div className="filters-bar">
               <div className="filter-input-wrap">
                 <span className="search-icon">🔍</span>
@@ -179,7 +157,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Recommendations Grid */}
             {filteredRecommendations.length > 0 ? (
               <div className="anime-grid">
                 {filteredRecommendations.map((rec) => (
@@ -199,7 +176,6 @@ export default function App() {
             )}
           </section>
 
-          {/* Details Modal */}
           {selectedAnime && (
             <AnimeDetailModal
               anime={selectedAnime}
