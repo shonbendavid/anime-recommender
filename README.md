@@ -1,32 +1,37 @@
-# React + TypeScript + Vite
+# anime-recommender
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+a side project i built to finally get personalized anime recommendations based on my actual MAL history instead of those generic "top 50 anime" lists
 
-Currently, two official plugins are available:
+## what it does
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- enter your myanimelist username
+- it pulls your watch history and scores via the jikan API
+- figures out what you actually like (genres, studios, ratings) and finds stuff you haven't seen yet
+- shows a dashboard with your stats + a grid of recommendations with match scores
 
-## React Compiler
+## stack
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- react + typescript + vite
+- jikan v4 (MAL unofficial API)
+- vanilla CSS (no tailwind, too lazy to set it up)
+- localStorage for caching so it doesn't spam the API every refresh
 
-## Expanding the Oxlint configuration
+## running locally
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## notes / known issues
+
+- jikan has a rate limit so fetching 100 anime takes ~45 seconds, just let it run
+- the match score algorithm is pretty rough, might tweak it later
+- if your MAL list is private it won't work obviously
+- caching is 24h so if you update your list you'll need to clear localStorage
+
+## TODO
+
+- [ ] add pagination for the recommendations grid
+- [ ] better error handling for when jikan is down
+- [ ] maybe add manga recommendations someday idk
